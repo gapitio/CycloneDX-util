@@ -1,0 +1,398 @@
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+struct Tool<'a> {
+    #[deser(as = Option<deser::adapters::Borrowed>, rename = "type")]
+    kind: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    author: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    vendor: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = deser::adapters::Borrowed)]
+    name: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed)]
+    version: std::borrow::Cow<'a, str>,
+}
+
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+struct ToolComponents<'a> {
+    components: Box<[Tool<'a>]>,
+}
+
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[deser(untagged)]
+enum Tools<'a> {
+    Tools(Box<[Tool<'a>]>),
+    Components(ToolComponents<'a>),
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+struct Hash<'a> {
+    #[deser(as = deser::adapters::Borrowed)]
+    alg: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed)]
+    content: std::borrow::Cow<'a, str>,
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct License<'a> {
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    name: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    expression: Option<std::borrow::Cow<'a, str>>,
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+struct ExternalReference<'a> {
+    #[deser(as = deser::adapters::Borrowed, rename = "type")]
+    kind: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed)]
+    url: std::borrow::Cow<'a, str>,
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct Author<'a> {
+    #[deser(as = deser::adapters::Borrowed)]
+    name: std::borrow::Cow<'a, str>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    email: Option<std::borrow::Cow<'a, str>>,
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct Component<'a> {
+    #[deser(as = deser::adapters::Borrowed, rename = "type")]
+    kind: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed, rename = "bom-ref")]
+    bom_ref: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed)]
+    name: std::borrow::Cow<'a, str>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    version: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    description: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    scope: Option<std::borrow::Cow<'a, str>>,
+    hashes: Option<Box<[Hash<'a>]>>,
+    licenses: Option<Box<[License<'a>]>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    purl: Option<std::borrow::Cow<'a, str>>,
+    #[deser(rename = "externalReferences")]
+    external_references: Option<Box<[ExternalReference<'a>]>>,
+    authors: Option<Box<[Author<'a>]>>,
+}
+
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+struct Property<'a> {
+    #[deser(as = deser::adapters::Borrowed)]
+    name: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed)]
+    value: std::borrow::Cow<'a, str>,
+}
+
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct Metadata<'a> {
+    #[deser(as = deser::adapters::Borrowed)]
+    timestamp: std::borrow::Cow<'a, str>,
+    tools: Tools<'a>,
+    component: Component<'a>,
+    properties: Option<Box<[Property<'a>]>>,
+}
+
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct Dependency<'a> {
+    #[deser(as = deser::adapters::Borrowed, rename = "ref")]
+    reference: std::borrow::Cow<'a, str>,
+    #[deser(as = Option<std::collections::BTreeSet<deser::adapters::Borrowed>>, rename = "dependsOn")]
+    depends_on: Option<std::collections::BTreeSet<std::borrow::Cow<'a, str>>>,
+}
+
+#[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
+struct CycloneDX<'a> {
+    #[deser(as = deser::adapters::Borrowed, rename = "bomFormat")]
+    bom_format: std::borrow::Cow<'a, str>,
+    #[deser(as = deser::adapters::Borrowed, rename = "specVersion")]
+    spec_version: std::borrow::Cow<'a, str>,
+    version: Option<i32>,
+    #[deser(as = deser::adapters::Borrowed, rename = "serialNumber")]
+    serial_number: std::borrow::Cow<'a, str>,
+    metadata: Metadata<'a>,
+    components: Box<[Component<'a>]>,
+    dependencies: Box<[Dependency<'a>]>,
+}
+
+macro_rules! or_exit {
+    ($opt:expr, $msg:expr) => {
+        match $opt {
+            Some(x) => x,
+            None => {
+                eprintln!($msg);
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    };
+}
+
+macro_rules! ok_or_exit {
+    ($res:expr, $msg:expr) => {
+        match $res {
+            Ok(x) => x,
+            Err(err) => {
+                eprintln!($msg, err);
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    };
+}
+
+macro_rules! arg {
+    ($args:expr, $msg:expr) => {
+        or_exit!($args.next(), $msg)
+    };
+}
+
+macro_rules! read_file {
+    ($path:expr, $msg:expr) => {
+        ok_or_exit!(std::fs::read($path), $msg)
+    };
+}
+
+macro_rules! write_file {
+    ($path:expr, $data:expr, $msg:expr) => {
+        ok_or_exit!(std::fs::write($path, $data), $msg)
+    };
+}
+
+macro_rules! parse_sbom {
+    ($file_data:expr, $msg:expr) => {
+        ok_or_exit!(deser_jsonc::from_slice($file_data), $msg)
+    };
+}
+
+macro_rules! serialize_sbom {
+    ($sbom:expr) => {
+        deser_jsonc::to_string($sbom).unwrap()
+    };
+}
+
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args();
+    args.next(); // self
+    let Some(command) = args.next() else {
+        eprintln!("Usage: <command> <args...> (missing command)");
+        return std::process::ExitCode::FAILURE;
+    };
+    let command = command.as_str();
+    match command {
+        "add-edge" => {
+            let file = arg!(
+                args,
+                "Usage: <\"add-edge\"> <file> <dependent> <dependency> (missing file)"
+            );
+            let file_data = read_file!(&file, "Could not read {file:?}: {}");
+            let mut sbom: CycloneDX =
+                parse_sbom!(file_data.as_slice(), "Could not parse {file:?}: {}");
+            let dependent = arg!(
+                args,
+                "Usage: <\"add-edge\"> <file> <dependent> <dependency> (missing dependent)"
+            );
+            let dependency = arg!(
+                args,
+                "Usage: <\"add-edge\"> <file> <dependent> <dependency> (missing dependency)"
+            );
+            let dependency = sbom
+                .components
+                .iter()
+                .find(|c| c.bom_ref.starts_with(&dependency))
+                .map(|c| c.bom_ref.to_string())
+                .unwrap();
+            let dependent = sbom
+                .components
+                .iter()
+                .find(|c| c.bom_ref.starts_with(&dependent))
+                .map_or_else(
+                    || sbom.metadata.component.bom_ref.to_string(),
+                    |c| c.bom_ref.to_string(),
+                );
+            let dependent = if let Some(x) = sbom
+                .dependencies
+                .iter_mut()
+                .find(|dep| dep.reference == dependent)
+            {
+                x
+            } else {
+                let mut dependencies = core::mem::take(&mut sbom.dependencies).into_vec();
+                let len = dependencies.len();
+                dependencies.push(Dependency {
+                    reference: dependent.into(),
+                    depends_on: None,
+                });
+                sbom.dependencies = dependencies.into_boxed_slice();
+                &mut sbom.dependencies[len]
+            };
+            dependent
+                .depends_on
+                .get_or_insert_default()
+                .insert(dependency.into());
+            let sbom = serialize_sbom!(&sbom);
+            write_file!(&file, &sbom, "Could not write {file}: {}");
+            std::process::ExitCode::SUCCESS
+        }
+        "add-from" => {
+            let output_file = arg!(
+                args,
+                "Usage: <\"add-from\"> <output-file> <input-file> <bom-refs...> (missing output file)"
+            );
+            let output_file_data = read_file!(&output_file, "Could not read {output_file:?}: {}");
+            let mut out_sbom: CycloneDX = parse_sbom!(
+                output_file_data.as_slice(),
+                "Could not parse {output_file:?}: {}"
+            );
+            let input_file = arg!(
+                args,
+                "Usage: <\"add-from\"> <output-file> <input-file> <bom-refs...> (missing input file)"
+            );
+            let input_file_data = read_file!(&input_file, "Could not read {input_file:?}: {}");
+            let in_sbom: CycloneDX = parse_sbom!(
+                input_file_data.as_slice(),
+                "Could not parse {input_file:?}: {}"
+            );
+            while let Some(bom_ref) = args.next() {
+                let component = or_exit!(
+                    in_sbom
+                        .components
+                        .iter()
+                        .find(|component| component.bom_ref.starts_with(&bom_ref)),
+                    "Could not find bom ref {bom_ref:?} in {input_file}"
+                );
+                let mut components = out_sbom.components.to_vec();
+                components.push(component.clone());
+                out_sbom.components = components.into_boxed_slice();
+                let main = out_sbom.metadata.component.bom_ref.as_ref();
+                let (i, mut main_dep) = out_sbom
+                    .dependencies
+                    .iter()
+                    .enumerate()
+                    .find(|&(.., dependency)| dependency.reference.starts_with(main))
+                    .map(|(i, d)| (i, d.clone()))
+                    .unwrap();
+                if let None = main_dep.depends_on {
+                    main_dep.depends_on = Some(std::collections::BTreeSet::new());
+                }
+                main_dep
+                    .depends_on
+                    .as_mut()
+                    .unwrap()
+                    .insert(std::borrow::Cow::Borrowed(component.bom_ref.as_ref()));
+                out_sbom.dependencies[i] = main_dep;
+                let mut dependencies = out_sbom.dependencies.to_vec();
+                dependencies.push(Dependency {
+                    reference: component.bom_ref.clone(),
+                    depends_on: None,
+                });
+                out_sbom.dependencies = dependencies.into_boxed_slice();
+            }
+            let sbom = serialize_sbom!(&out_sbom);
+            write_file!(&output_file, &sbom, "Could not write {output_file}: {}");
+            std::process::ExitCode::SUCCESS
+        }
+        "add-mit" => {
+            let file = arg!(
+                args,
+                "Usage: <\"add-mit\"> <file> <bom-refs...> (missing file)"
+            );
+            let file_data = read_file!(&file, "Could not read {file:?}: {}");
+            let mut sbom: CycloneDX =
+                parse_sbom!(file_data.as_slice(), "Could not parse {file:?}: {}");
+            while let Some(bom_ref) = args.next() {
+                let (i, component) = or_exit!(
+                    sbom.components
+                        .iter()
+                        .enumerate()
+                        .find(|&(.., component)| component.bom_ref.starts_with(&bom_ref)),
+                    "Could not find bom ref {bom_ref:?} in {file}"
+                );
+                let mut component = component.clone();
+                component.licenses.as_mut().unwrap()[0].expression =
+                    Some(std::borrow::Cow::Borrowed("MIT"));
+                sbom.components[i] = component;
+            }
+            let sbom = serialize_sbom!(&sbom);
+            write_file!(&file, sbom, "Could not write {file:?}: {}");
+            std::process::ExitCode::SUCCESS
+        }
+        "flatten" => {
+            let file = arg!(
+                args,
+                "Usage: <\"flatten\"> <file> <bom-refs...> (missing file)"
+            );
+            let file_data = read_file!(&file, "Could not read {file:?}: {}");
+            let mut sbom: CycloneDX =
+                parse_sbom!(file_data.as_slice(), "Could not parse {file:?}: {}");
+            while let Some(bom_ref) = args.next() {
+                let bom_ref = bom_ref.as_str();
+                sbom.components = sbom
+                    .components
+                    .iter()
+                    .filter(|component| !component.bom_ref.starts_with(bom_ref))
+                    .cloned()
+                    .collect();
+                let mut purged_dependencies = std::collections::BTreeSet::new();
+                let mut depends_on_purged = Vec::new();
+                for (i, dependency) in sbom.dependencies.iter().enumerate() {
+                    if dependency.reference.starts_with(bom_ref)
+                        && let Some(depends_on) = &dependency.depends_on
+                    {
+                        purged_dependencies.clone_from(depends_on);
+                    }
+                    if let Some(depends_on) = &dependency.depends_on {
+                        for reference in depends_on {
+                            if reference.starts_with(bom_ref) {
+                                depends_on_purged.push(i);
+                            }
+                        }
+                    }
+                }
+                for i in depends_on_purged {
+                    let depends_on = sbom.dependencies[i].depends_on.as_mut().unwrap();
+                    for reference in &purged_dependencies {
+                        depends_on.insert(reference.clone());
+                    }
+                }
+
+                sbom.dependencies = sbom
+                    .dependencies
+                    .iter()
+                    .filter_map(|dependency| {
+                        if dependency.reference.starts_with(bom_ref) {
+                            return None;
+                        }
+                        let Some(depends_on) = &dependency.depends_on else {
+                            return Some(dependency.clone());
+                        };
+                        Some(Dependency {
+                            reference: dependency.reference.clone(),
+                            depends_on: Some(
+                                depends_on
+                                    .iter()
+                                    .filter(|reference| !reference.starts_with(bom_ref))
+                                    .cloned()
+                                    .collect(),
+                            ),
+                        })
+                    })
+                    .collect();
+            }
+            let sbom = serialize_sbom!(&sbom);
+            write_file!(&file, sbom, "Could not write {file:?}: {}");
+            std::process::ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("Usage: <command> <file> <bom-refs...> (unknown command: {command:?})");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

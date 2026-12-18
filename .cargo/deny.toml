@@ -1,0 +1,11 @@
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+[licenses]
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 1.0

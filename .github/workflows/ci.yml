@@ -1,0 +1,61 @@
+on: push
+
+jobs:
+  CI:
+    timeout-minutes: 5
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --all --check
+
+      - id: cargo-deny
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3-f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+      - if: steps.cargo-deny.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz -o cargo-deny.tar.gz
+          echo 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  cargo-deny.tar.gz' | sha256sum -c -
+          tar xzf cargo-deny.tar.gz -C ~/.cargo/bin --strip-components=1 cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny
+
+      - run: cargo deny check
+
+      - id: cargo-deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-deps-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-deps-
+      - if: steps.cargo-deps.outputs.cache-hit != 'true'
+        run: cargo fetch --locked
+
+      - uses: actions/cache@v6
+        with:
+          path: target
+          key: cargo-target-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-target-
+
+      - run: cargo clippy --frozen --workspace --all-targets
+      - run: cargo build --frozen --workspace --all-targets
+      - run: cargo test --frozen --workspace -q
+
+      - run: rustup target add x86_64-unknown-linux-musl
+      - run: |
+          RUSTFLAGS="-C jump-tables=no -C force-unwind-tables=no -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,--build-id=none" cargo build --frozen --workspace --release --target x86_64-unknown-linux-musl
+          tar --zstd -cf cdx.tar.zst -C target/x86_64-unknown-linux-musl/release cdx
+          rm -rf target/x86_64-unknown-linux-musl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: cdx.tar.zst
+          archive: false
+
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: GH_TOKEN=${{ github.token }} gh release create ${{ github.ref_name }} cdx.tar.zst --verify-tag --generate-notes

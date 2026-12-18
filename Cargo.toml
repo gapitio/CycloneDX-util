@@ -1,0 +1,38 @@
+[package]
+name = "cdx"
+edition = "2024"
+publish = false
+rust-version = "1.100.0"
+version = "0.1.0"
+license = "MIT"
+
+[[bin]]
+name = "cdx"
+path = "cdx.rs"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+opt-level = "z"
+codegen-units = 1
+lto = true
+strip = true
+panic = "abort"
+
+[profile.release.package."*"]
+opt-level = "z"
+codegen-units = 1
+strip = true
+
+[dependencies]
+deser = { version = "0.10.2", default-features = false, features = ["derive"] }
+deser-jsonc = { version = "0.10.2", default-features = false }
+
+[lints.clippy]
+cargo = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+redundant_pattern_matching = "allow"
+too_many_lines = "allow"
+while_let_on_iterator = "allow"

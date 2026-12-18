@@ -1,9 +1,9 @@
 #[cfg(panic = "abort")]
 mod unwind_stubs {
-    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_Backtrace() -> ! { core::arch::naked_asm!("ud2") }
-    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIP    () -> ! { core::arch::naked_asm!("ud2") }
-    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIPInfo() -> ! { core::arch::naked_asm!("ud2") }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_Backtrace              () -> ! { unsafe { core::hint::unreachable_unchecked() } }
     #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetDataRelBase         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIP                  () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIPInfo              () -> ! { unsafe { core::hint::unreachable_unchecked() } }
     #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetLanguageSpecificData() -> ! { unsafe { core::hint::unreachable_unchecked() } }
     #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetRegionStart         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
     #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetTextRelBase         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
@@ -192,15 +192,32 @@ macro_rules! serialize_sbom {
     };
 }
 
+#[unsafe(naked)]
+extern "C" fn trap() {
+    core::arch::naked_asm!("ud2");
+}
+
+fn panic_hook(info: &std::panic::PanicHookInfo<'_>) {
+    use std::io::Write as _;
+    let mut w = std::io::stderr();
+    _ = write!(w, "panic: {}", info.location().unwrap());
+    if let Some(payload) = info.payload_as_str() {
+        _ = writeln!(w, ": {payload}");
+    } else {
+        _ = writeln!(w);
+    }
+    trap();
+}
+
 fn main() -> std::process::ExitCode {
+    std::panic::set_hook(Box::new(panic_hook));
     let mut args = std::env::args_os();
     args.next(); // self
     let Some(command) = args.next() else {
         eprintln!("Usage: <command> <args...> (missing command)");
         return std::process::ExitCode::FAILURE;
     };
-    let command = command.as_encoded_bytes();
-    match command {
+    match command.as_encoded_bytes() {
         b"add-edge" => {
             let file = arg!(
                 args,
@@ -420,7 +437,10 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("Usage: <command> <file> <bom-refs...> (unknown command: {command:?})");
+            eprintln!(
+                "Usage: <command> <file> <bom-refs...> (unknown command: {})",
+                command.display()
+            );
             std::process::ExitCode::FAILURE
         }
     }

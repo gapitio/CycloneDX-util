@@ -48,7 +48,7 @@ jobs:
 
       - run: rustup target add x86_64-unknown-linux-musl
       - run: |
-          RUSTFLAGS="-C jump-tables=no -C force-unwind-tables=no -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,--build-id=none" cargo build --frozen --workspace --release --target x86_64-unknown-linux-musl
+          RUSTFLAGS="-C relocation-model=static -C jump-tables=no -C force-unwind-tables=no -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,--build-id=none" cargo build --frozen --workspace --release --target x86_64-unknown-linux-musl
           tar --zstd -cf cdx.tar.zst -C target/x86_64-unknown-linux-musl/release cdx
           rm -rf target/x86_64-unknown-linux-musl
 

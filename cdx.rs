@@ -1,3 +1,17 @@
+#[cfg(panic = "abort")]
+mod unwind_stubs {
+    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_Backtrace() -> ! { core::arch::naked_asm!("ud2") }
+    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIP    () -> ! { core::arch::naked_asm!("ud2") }
+    #[rustfmt::skip] #[unsafe(naked)] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetIPInfo() -> ! { core::arch::naked_asm!("ud2") }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetDataRelBase         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetLanguageSpecificData() -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetRegionStart         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_GetTextRelBase         () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_Resume                 () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_SetGR                  () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+    #[rustfmt::skip] #[unsafe(no_mangle)] pub extern "C" fn _Unwind_SetIP                  () -> ! { unsafe { core::hint::unreachable_unchecked() } }
+}
+
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
 struct Tool<'a> {
     #[deser(as = Option<deser::adapters::Borrowed>, rename = "type")]
@@ -179,15 +193,15 @@ macro_rules! serialize_sbom {
 }
 
 fn main() -> std::process::ExitCode {
-    let mut args = std::env::args();
+    let mut args = std::env::args_os();
     args.next(); // self
     let Some(command) = args.next() else {
         eprintln!("Usage: <command> <args...> (missing command)");
         return std::process::ExitCode::FAILURE;
     };
-    let command = command.as_str();
+    let command = command.as_encoded_bytes();
     match command {
-        "add-edge" => {
+        b"add-edge" => {
             let file = arg!(
                 args,
                 "Usage: <\"add-edge\"> <file> <dependent> <dependency> (missing file)"
@@ -206,13 +220,21 @@ fn main() -> std::process::ExitCode {
             let dependency = sbom
                 .components
                 .iter()
-                .find(|c| c.bom_ref.starts_with(&dependency))
+                .find(|c| {
+                    c.bom_ref
+                        .as_bytes()
+                        .starts_with(dependency.as_encoded_bytes())
+                })
                 .map(|c| c.bom_ref.to_string())
                 .unwrap();
             let dependent = sbom
                 .components
                 .iter()
-                .find(|c| c.bom_ref.starts_with(&dependent))
+                .find(|c| {
+                    c.bom_ref
+                        .as_bytes()
+                        .starts_with(dependent.as_encoded_bytes())
+                })
                 .map_or_else(
                     || sbom.metadata.component.bom_ref.to_string(),
                     |c| c.bom_ref.to_string(),
@@ -238,10 +260,11 @@ fn main() -> std::process::ExitCode {
                 .get_or_insert_default()
                 .insert(dependency.into());
             let sbom = serialize_sbom!(&sbom);
-            write_file!(&file, &sbom, "Could not write {file}: {}");
+            let file_d = file.display();
+            write_file!(&file, &sbom, "Could not write {file_d}: {}");
             std::process::ExitCode::SUCCESS
         }
-        "add-from" => {
+        b"add-from" => {
             let output_file = arg!(
                 args,
                 "Usage: <\"add-from\"> <output-file> <input-file> <bom-refs...> (missing output file)"
@@ -261,12 +284,13 @@ fn main() -> std::process::ExitCode {
                 "Could not parse {input_file:?}: {}"
             );
             while let Some(bom_ref) = args.next() {
+                let input_file_d = input_file.display();
                 let component = or_exit!(
-                    in_sbom
-                        .components
-                        .iter()
-                        .find(|component| component.bom_ref.starts_with(&bom_ref)),
-                    "Could not find bom ref {bom_ref:?} in {input_file}"
+                    in_sbom.components.iter().find(|component| component
+                        .bom_ref
+                        .as_bytes()
+                        .starts_with(bom_ref.as_encoded_bytes())),
+                    "Could not find bom ref {bom_ref:?} in {input_file_d}"
                 );
                 let mut components = out_sbom.components.to_vec();
                 components.push(component.clone());
@@ -296,10 +320,11 @@ fn main() -> std::process::ExitCode {
                 out_sbom.dependencies = dependencies.into_boxed_slice();
             }
             let sbom = serialize_sbom!(&out_sbom);
-            write_file!(&output_file, &sbom, "Could not write {output_file}: {}");
+            let output_file_d = output_file.display();
+            write_file!(&output_file, &sbom, "Could not write {output_file_d}: {}");
             std::process::ExitCode::SUCCESS
         }
-        "add-mit" => {
+        b"add-mit" => {
             let file = arg!(
                 args,
                 "Usage: <\"add-mit\"> <file> <bom-refs...> (missing file)"
@@ -308,12 +333,16 @@ fn main() -> std::process::ExitCode {
             let mut sbom: CycloneDX =
                 parse_sbom!(file_data.as_slice(), "Could not parse {file:?}: {}");
             while let Some(bom_ref) = args.next() {
+                let file_d = file.display();
                 let (i, component) = or_exit!(
                     sbom.components
                         .iter()
                         .enumerate()
-                        .find(|&(.., component)| component.bom_ref.starts_with(&bom_ref)),
-                    "Could not find bom ref {bom_ref:?} in {file}"
+                        .find(|&(.., component)| component
+                            .bom_ref
+                            .as_bytes()
+                            .starts_with(bom_ref.as_encoded_bytes())),
+                    "Could not find bom ref {bom_ref:?} in {file_d}"
                 );
                 let mut component = component.clone();
                 component.licenses.as_mut().unwrap()[0].expression =
@@ -324,7 +353,7 @@ fn main() -> std::process::ExitCode {
             write_file!(&file, sbom, "Could not write {file:?}: {}");
             std::process::ExitCode::SUCCESS
         }
-        "flatten" => {
+        b"flatten" => {
             let file = arg!(
                 args,
                 "Usage: <\"flatten\"> <file> <bom-refs...> (missing file)"
@@ -333,24 +362,24 @@ fn main() -> std::process::ExitCode {
             let mut sbom: CycloneDX =
                 parse_sbom!(file_data.as_slice(), "Could not parse {file:?}: {}");
             while let Some(bom_ref) = args.next() {
-                let bom_ref = bom_ref.as_str();
+                let bom_ref = bom_ref.as_encoded_bytes();
                 sbom.components = sbom
                     .components
                     .iter()
-                    .filter(|component| !component.bom_ref.starts_with(bom_ref))
+                    .filter(|component| !component.bom_ref.as_bytes().starts_with(bom_ref))
                     .cloned()
                     .collect();
                 let mut purged_dependencies = std::collections::BTreeSet::new();
                 let mut depends_on_purged = Vec::new();
                 for (i, dependency) in sbom.dependencies.iter().enumerate() {
-                    if dependency.reference.starts_with(bom_ref)
+                    if dependency.reference.as_bytes().starts_with(bom_ref)
                         && let Some(depends_on) = &dependency.depends_on
                     {
                         purged_dependencies.clone_from(depends_on);
                     }
                     if let Some(depends_on) = &dependency.depends_on {
                         for reference in depends_on {
-                            if reference.starts_with(bom_ref) {
+                            if reference.as_bytes().starts_with(bom_ref) {
                                 depends_on_purged.push(i);
                             }
                         }
@@ -367,7 +396,7 @@ fn main() -> std::process::ExitCode {
                     .dependencies
                     .iter()
                     .filter_map(|dependency| {
-                        if dependency.reference.starts_with(bom_ref) {
+                        if dependency.reference.as_bytes().starts_with(bom_ref) {
                             return None;
                         }
                         let Some(depends_on) = &dependency.depends_on else {
@@ -378,7 +407,7 @@ fn main() -> std::process::ExitCode {
                             depends_on: Some(
                                 depends_on
                                     .iter()
-                                    .filter(|reference| !reference.starts_with(bom_ref))
+                                    .filter(|reference| !reference.as_bytes().starts_with(bom_ref))
                                     .cloned()
                                     .collect(),
                             ),

@@ -21,10 +21,17 @@ struct Tool<'a> {
     author: Option<std::borrow::Cow<'a, str>>,
     #[deser(as = Option<deser::adapters::Borrowed>)]
     vendor: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    group: Option<std::borrow::Cow<'a, str>>,
     #[deser(as = deser::adapters::Borrowed)]
     name: std::borrow::Cow<'a, str>,
     #[deser(as = deser::adapters::Borrowed)]
     version: std::borrow::Cow<'a, str>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    description: Option<std::borrow::Cow<'a, str>>,
+    licenses: Option<Box<[License<'a>]>>,
+    #[deser(rename = "externalReferences")]
+    external_references: Option<Box<[ExternalReference<'a>]>>,
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
@@ -59,11 +66,14 @@ struct License<'a> {
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
 struct ExternalReference<'a> {
     #[deser(as = deser::adapters::Borrowed, rename = "type")]
     kind: std::borrow::Cow<'a, str>,
     #[deser(as = deser::adapters::Borrowed)]
     url: std::borrow::Cow<'a, str>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
+    comment: Option<std::borrow::Cow<'a, str>>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -93,13 +103,16 @@ struct Component<'a> {
     hashes: Option<Box<[Hash<'a>]>>,
     licenses: Option<Box<[License<'a>]>>,
     #[deser(as = Option<deser::adapters::Borrowed>)]
+    cpe: Option<std::borrow::Cow<'a, str>>,
+    #[deser(as = Option<deser::adapters::Borrowed>)]
     purl: Option<std::borrow::Cow<'a, str>>,
     #[deser(rename = "externalReferences")]
     external_references: Option<Box<[ExternalReference<'a>]>>,
+    properties: Option<Box<[Property<'a>]>>,
     authors: Option<Box<[Author<'a>]>>,
 }
 
-#[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
 struct Property<'a> {
     #[deser(as = deser::adapters::Borrowed)]
     name: std::borrow::Cow<'a, str>,
@@ -129,6 +142,8 @@ struct Dependency<'a> {
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
 #[deser(skip_serializing_optionals)]
 struct CycloneDX<'a> {
+    #[deser(as = Option<deser::adapters::Borrowed>, rename = "$schema")]
+    schema: Option<std::borrow::Cow<'a, str>>,
     #[deser(as = deser::adapters::Borrowed, rename = "bomFormat")]
     bom_format: std::borrow::Cow<'a, str>,
     #[deser(as = deser::adapters::Borrowed, rename = "specVersion")]

@@ -313,14 +313,20 @@ fn main() -> std::process::ExitCode {
                 components.push(component.clone());
                 out_sbom.components = components.into_boxed_slice();
                 let main = out_sbom.metadata.component.bom_ref.as_ref();
-                let (i, mut main_dep) = out_sbom
-                    .dependencies
+                let mut dependencies = out_sbom.dependencies.take().unwrap_or_default().into_vec();
+                let i = if let Some(i) = dependencies
                     .iter()
-                    .flatten()
-                    .enumerate()
-                    .find(|&(.., dependency)| dependency.reference.starts_with(main))
-                    .map(|(i, d)| (i, d.clone()))
-                    .unwrap();
+                    .position(|dependency| dependency.reference.starts_with(main))
+                {
+                    i
+                } else {
+                    dependencies.push(Dependency {
+                        reference: out_sbom.metadata.component.bom_ref.clone(),
+                        depends_on: None,
+                    });
+                    dependencies.len() - 1
+                };
+                let main_dep = &mut dependencies[i];
                 if let None = main_dep.depends_on {
                     main_dep.depends_on = Some(std::collections::BTreeSet::new());
                 }
@@ -329,8 +335,6 @@ fn main() -> std::process::ExitCode {
                     .as_mut()
                     .unwrap()
                     .insert(std::borrow::Cow::Borrowed(component.bom_ref.as_ref()));
-                let mut dependencies = out_sbom.dependencies.take().unwrap_or_default().into_vec();
-                dependencies[i] = main_dep;
                 dependencies.push(Dependency {
                     reference: component.bom_ref.clone(),
                     depends_on: None,

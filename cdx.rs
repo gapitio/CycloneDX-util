@@ -13,6 +13,7 @@ mod unwind_stubs {
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
 struct Tool<'a> {
     #[deser(as = Option<deser::adapters::Borrowed>, rename = "type")]
     kind: Option<std::borrow::Cow<'a, str>>,

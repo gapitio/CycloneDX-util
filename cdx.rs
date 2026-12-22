@@ -135,7 +135,7 @@ struct CycloneDX<'a> {
     serial_number: std::borrow::Cow<'a, str>,
     metadata: Metadata<'a>,
     components: Box<[Component<'a>]>,
-    dependencies: Box<[Dependency<'a>]>,
+    dependencies: Option<Box<[Dependency<'a>]>>,
 }
 
 macro_rules! or_exit {
@@ -259,18 +259,18 @@ fn main() -> std::process::ExitCode {
             let dependent = if let Some(x) = sbom
                 .dependencies
                 .iter_mut()
+                .flatten()
                 .find(|dep| dep.reference == dependent)
             {
                 x
             } else {
-                let mut dependencies = core::mem::take(&mut sbom.dependencies).into_vec();
+                let mut dependencies = sbom.dependencies.take().unwrap_or_default().into_vec();
                 let len = dependencies.len();
                 dependencies.push(Dependency {
                     reference: dependent.into(),
                     depends_on: None,
                 });
-                sbom.dependencies = dependencies.into_boxed_slice();
-                &mut sbom.dependencies[len]
+                &mut sbom.dependencies.insert(dependencies.into_boxed_slice())[len]
             };
             dependent
                 .depends_on
@@ -313,13 +313,20 @@ fn main() -> std::process::ExitCode {
                 components.push(component.clone());
                 out_sbom.components = components.into_boxed_slice();
                 let main = out_sbom.metadata.component.bom_ref.as_ref();
-                let (i, mut main_dep) = out_sbom
-                    .dependencies
+                let mut dependencies = out_sbom.dependencies.take().unwrap_or_default().into_vec();
+                let i = if let Some(i) = dependencies
                     .iter()
-                    .enumerate()
-                    .find(|&(.., dependency)| dependency.reference.starts_with(main))
-                    .map(|(i, d)| (i, d.clone()))
-                    .unwrap();
+                    .position(|dependency| dependency.reference.starts_with(main))
+                {
+                    i
+                } else {
+                    dependencies.push(Dependency {
+                        reference: out_sbom.metadata.component.bom_ref.clone(),
+                        depends_on: None,
+                    });
+                    dependencies.len() - 1
+                };
+                let main_dep = &mut dependencies[i];
                 if let None = main_dep.depends_on {
                     main_dep.depends_on = Some(std::collections::BTreeSet::new());
                 }
@@ -328,13 +335,11 @@ fn main() -> std::process::ExitCode {
                     .as_mut()
                     .unwrap()
                     .insert(std::borrow::Cow::Borrowed(component.bom_ref.as_ref()));
-                out_sbom.dependencies[i] = main_dep;
-                let mut dependencies = out_sbom.dependencies.to_vec();
                 dependencies.push(Dependency {
                     reference: component.bom_ref.clone(),
                     depends_on: None,
                 });
-                out_sbom.dependencies = dependencies.into_boxed_slice();
+                out_sbom.dependencies = Some(dependencies.into_boxed_slice());
             }
             let sbom = serialize_sbom!(&out_sbom);
             let output_file_d = output_file.display();
@@ -386,9 +391,12 @@ fn main() -> std::process::ExitCode {
                     .filter(|component| !component.bom_ref.as_bytes().starts_with(bom_ref))
                     .cloned()
                     .collect();
+                let Some(dependencies) = &mut sbom.dependencies else {
+                    continue;
+                };
                 let mut purged_dependencies = std::collections::BTreeSet::new();
                 let mut depends_on_purged = Vec::new();
-                for (i, dependency) in sbom.dependencies.iter().enumerate() {
+                for (i, dependency) in dependencies.iter().enumerate() {
                     if dependency.reference.as_bytes().starts_with(bom_ref)
                         && let Some(depends_on) = &dependency.depends_on
                     {
@@ -403,14 +411,13 @@ fn main() -> std::process::ExitCode {
                     }
                 }
                 for i in depends_on_purged {
-                    let depends_on = sbom.dependencies[i].depends_on.as_mut().unwrap();
+                    let depends_on = dependencies[i].depends_on.as_mut().unwrap();
                     for reference in &purged_dependencies {
                         depends_on.insert(reference.clone());
                     }
                 }
 
-                sbom.dependencies = sbom
-                    .dependencies
+                *dependencies = dependencies
                     .iter()
                     .filter_map(|dependency| {
                         if dependency.reference.as_bytes().starts_with(bom_ref) {

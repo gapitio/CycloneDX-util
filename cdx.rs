@@ -13,6 +13,7 @@ mod unwind_stubs {
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
+#[deser(skip_serializing_optionals)]
 struct Tool<'a> {
     #[deser(as = Option<deser::adapters::Borrowed>, rename = "type")]
     kind: Option<std::borrow::Cow<'a, str>>,
@@ -53,6 +54,8 @@ struct License<'a> {
     name: Option<std::borrow::Cow<'a, str>>,
     #[deser(as = Option<deser::adapters::Borrowed>)]
     expression: Option<std::borrow::Cow<'a, str>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -369,6 +372,7 @@ fn main() -> std::process::ExitCode {
                 let mut component = component.clone();
                 component.licenses.as_mut().unwrap()[0].expression =
                     Some(std::borrow::Cow::Borrowed("MIT"));
+                component.licenses.as_mut().unwrap()[0].other_fields = None;
                 sbom.components[i] = component;
             }
             let sbom = serialize_sbom!(&sbom);

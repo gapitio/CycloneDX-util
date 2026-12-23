@@ -32,11 +32,15 @@ struct Tool<'a> {
     licenses: Option<Box<[License<'a>]>>,
     #[deser(rename = "externalReferences")]
     external_references: Option<Box<[ExternalReference<'a>]>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
 struct ToolComponents<'a> {
     components: Box<[Tool<'a>]>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
@@ -52,6 +56,8 @@ struct Hash<'a> {
     alg: std::borrow::Cow<'a, str>,
     #[deser(as = deser::adapters::Borrowed)]
     content: std::borrow::Cow<'a, str>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -74,6 +80,8 @@ struct ExternalReference<'a> {
     url: std::borrow::Cow<'a, str>,
     #[deser(as = Option<deser::adapters::Borrowed>)]
     comment: Option<std::borrow::Cow<'a, str>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -83,6 +91,8 @@ struct Author<'a> {
     name: std::borrow::Cow<'a, str>,
     #[deser(as = Option<deser::adapters::Borrowed>)]
     email: Option<std::borrow::Cow<'a, str>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -110,6 +120,8 @@ struct Component<'a> {
     external_references: Option<Box<[ExternalReference<'a>]>>,
     properties: Option<Box<[Property<'a>]>>,
     authors: Option<Box<[Author<'a>]>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -118,6 +130,8 @@ struct Property<'a> {
     name: std::borrow::Cow<'a, str>,
     #[deser(as = deser::adapters::Borrowed)]
     value: std::borrow::Cow<'a, str>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
@@ -128,6 +142,8 @@ struct Metadata<'a> {
     tools: Tools<'a>,
     component: Component<'a>,
     properties: Option<Box<[Property<'a>]>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Clone, Debug, deser::Serialize, deser::Deserialize)]
@@ -137,6 +153,8 @@ struct Dependency<'a> {
     reference: std::borrow::Cow<'a, str>,
     #[deser(as = Option<std::collections::BTreeSet<deser::adapters::Borrowed>>, rename = "dependsOn")]
     depends_on: Option<std::collections::BTreeSet<std::borrow::Cow<'a, str>>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 #[derive(Debug, deser::Serialize, deser::Deserialize)]
@@ -154,6 +172,8 @@ struct CycloneDX<'a> {
     metadata: Metadata<'a>,
     components: Box<[Component<'a>]>,
     dependencies: Option<Box<[Dependency<'a>]>>,
+    #[deser(flatten)]
+    other_fields: Option<deser::de::Recording>,
 }
 
 macro_rules! or_exit {
@@ -287,6 +307,7 @@ fn main() -> std::process::ExitCode {
                 dependencies.push(Dependency {
                     reference: dependent.into(),
                     depends_on: None,
+                    other_fields: None,
                 });
                 &mut sbom.dependencies.insert(dependencies.into_boxed_slice())[len]
             };
@@ -341,6 +362,7 @@ fn main() -> std::process::ExitCode {
                     dependencies.push(Dependency {
                         reference: out_sbom.metadata.component.bom_ref.clone(),
                         depends_on: None,
+                        other_fields: None,
                     });
                     dependencies.len() - 1
                 };
@@ -356,6 +378,7 @@ fn main() -> std::process::ExitCode {
                 dependencies.push(Dependency {
                     reference: component.bom_ref.clone(),
                     depends_on: None,
+                    other_fields: None,
                 });
                 out_sbom.dependencies = Some(dependencies.into_boxed_slice());
             }
@@ -454,6 +477,7 @@ fn main() -> std::process::ExitCode {
                                     .cloned()
                                     .collect(),
                             ),
+                            other_fields: dependency.other_fields.clone(),
                         })
                     })
                     .collect();
@@ -469,5 +493,15 @@ fn main() -> std::process::ExitCode {
             );
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn round_trip_keeps_unmodeled_fields() {
+        let input = r#"{"$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json","bomFormat":"CycloneDX","specVersion":"1.7","version":1,"serialNumber":"urn:uuid:1","metadata":{"timestamp":"t","tools":{"components":[{"type":"application","name":"x","version":"1","hashes":[{"alg":"SHA-256","content":"aa"}]}],"services":[{"name":"svc"}]},"component":{"type":"application","bom-ref":"root","name":"root","hashes":[{"alg":"SHA-256","content":"bb","x-hash":"1"}],"externalReferences":[{"type":"vcs","url":"u","hashes":[{"alg":"MD5","content":"cc"}]}],"properties":[{"name":"p","value":"v","x":"y"}],"authors":[{"name":"a","phone":"123"}],"supplier":{"name":"Gapit"}},"lifecycles":[{"phase":"build"}]},"components":[{"type":"library","bom-ref":"lib","name":"lib","evidence":{"identity":[]},"components":[{"type":"file","bom-ref":"nested","name":"n"}]}],"dependencies":[{"ref":"root","dependsOn":["lib"],"provides":["x"]}],"compositions":[{"aggregate":"complete"}]}"#;
+        let sbom: super::CycloneDX = deser_jsonc::from_slice(input.as_bytes()).unwrap();
+        assert_eq!(deser_jsonc::to_string(&sbom).unwrap(), input);
     }
 }

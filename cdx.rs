@@ -257,51 +257,35 @@ fn flatten(sbom: &mut CycloneDX<'_>, bom_ref: &[u8]) {
     let Some(dependencies) = &mut sbom.dependencies else {
         return;
     };
-    let mut purged_dependencies = std::collections::BTreeSet::new();
-    let mut depends_on_purged = Vec::new();
-    for (i, dependency) in dependencies.iter().enumerate() {
-        if dependency.reference.as_bytes().starts_with(bom_ref)
-            && let Some(depends_on) = &dependency.depends_on
-        {
-            purged_dependencies.clone_from(depends_on);
-        }
-        if let Some(depends_on) = &dependency.depends_on {
-            for reference in depends_on {
-                if reference.as_bytes().starts_with(bom_ref) {
-                    depends_on_purged.push(i);
-                }
-            }
-        }
-    }
-    for i in depends_on_purged {
-        let depends_on = dependencies[i].depends_on.as_mut().unwrap();
-        for reference in &purged_dependencies {
-            depends_on.insert(reference.clone());
-        }
-    }
-
-    *dependencies = dependencies
-        .iter()
-        .filter_map(|dependency| {
-            if dependency.reference.as_bytes().starts_with(bom_ref) {
-                return None;
-            }
-            let Some(depends_on) = &dependency.depends_on else {
-                return Some(dependency.clone());
-            };
-            Some(Dependency {
-                reference: dependency.reference.clone(),
-                depends_on: Some(
-                    depends_on
-                        .iter()
-                        .filter(|reference| !reference.as_bytes().starts_with(bom_ref))
-                        .cloned()
-                        .collect(),
-                ),
-                other_fields: dependency.other_fields.clone(),
-            })
+    let (purged, mut kept): (Vec<_>, Vec<_>) = std::mem::take(dependencies)
+        .into_iter()
+        .partition(|dependency| dependency.reference.as_bytes().starts_with(bom_ref));
+    let purged_depends_on: std::collections::HashMap<_, _> = purged
+        .into_iter()
+        .map(|dependency| {
+            (
+                dependency.reference,
+                dependency.depends_on.unwrap_or_default(),
+            )
         })
         .collect();
+    for dependency in &mut kept {
+        let Some(depends_on) = &mut dependency.depends_on else {
+            continue;
+        };
+        let mut pending: Vec<_> = std::mem::take(depends_on).into_iter().collect();
+        let mut expanded = std::collections::HashSet::new();
+        while let Some(reference) = pending.pop() {
+            if !reference.as_bytes().starts_with(bom_ref) {
+                depends_on.insert(reference);
+            } else if let Some(transitive) = purged_depends_on.get(&reference)
+                && expanded.insert(reference)
+            {
+                pending.extend(transitive.iter().cloned());
+            }
+        }
+    }
+    *dependencies = kept.into_boxed_slice();
 }
 
 fn merge<'a>(
@@ -647,6 +631,17 @@ mod tests {
         let input = r#"{"$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json","bomFormat":"CycloneDX","specVersion":"1.7","version":1,"serialNumber":"urn:uuid:1","metadata":{"timestamp":"t","tools":{"components":[{"type":"application","name":"x","version":"1","hashes":[{"alg":"SHA-256","content":"aa"}]}],"services":[{"name":"svc"}]},"component":{"type":"application","bom-ref":"root","name":"root","hashes":[{"alg":"SHA-256","content":"bb","x-hash":"1"}],"externalReferences":[{"type":"vcs","url":"u","hashes":[{"alg":"MD5","content":"cc"}]}],"properties":[{"name":"p","value":"v","x":"y"}],"authors":[{"name":"a","phone":"123"}],"supplier":{"name":"Gapit"}},"lifecycles":[{"phase":"build"}]},"components":[{"type":"library","bom-ref":"lib","name":"lib","evidence":{"identity":[]},"components":[{"type":"file","bom-ref":"nested","name":"n"}]}],"dependencies":[{"ref":"root","dependsOn":["lib"],"provides":["x"]}],"compositions":[{"aggregate":"complete"}]}"#;
         let sbom: super::CycloneDX = deser_jsonc::from_slice(input.as_bytes()).unwrap();
         assert_eq!(deser_jsonc::to_string(&sbom).unwrap(), input);
+    }
+
+    #[test]
+    fn flatten_keeps_dependencies_of_every_matched_component() {
+        let input = r#"{"bomFormat":"CycloneDX","specVersion":"1.7","serialNumber":"urn:uuid:1","metadata":{"timestamp":"t","tools":[],"component":{"type":"application","bom-ref":"root","name":"root"}},"components":[{"type":"library","bom-ref":"crate-a","name":"a"},{"type":"library","bom-ref":"crate-b","name":"b"},{"type":"library","bom-ref":"x","name":"x"},{"type":"library","bom-ref":"y","name":"y"}],"dependencies":[{"ref":"root","dependsOn":["crate-a"]},{"ref":"crate-a","dependsOn":["crate-b","x"]},{"ref":"crate-b","dependsOn":["y"]},{"ref":"x"},{"ref":"y"}]}"#;
+        let mut sbom: super::CycloneDX = deser_jsonc::from_slice(input.as_bytes()).unwrap();
+        super::flatten(&mut sbom, b"crate-");
+        assert_eq!(
+            deser_jsonc::to_string(&sbom).unwrap(),
+            r#"{"bomFormat":"CycloneDX","specVersion":"1.7","serialNumber":"urn:uuid:1","metadata":{"timestamp":"t","tools":[],"component":{"type":"application","bom-ref":"root","name":"root"}},"components":[{"type":"library","bom-ref":"x","name":"x"},{"type":"library","bom-ref":"y","name":"y"}],"dependencies":[{"ref":"root","dependsOn":["x","y"]},{"ref":"x"},{"ref":"y"}]}"#
+        );
     }
 
     const MERGE_OUTPUT: &str = r#"{"bomFormat":"CycloneDX","specVersion":"1.7","serialNumber":"urn:uuid:1","metadata":{"timestamp":"t","tools":[],"component":{"type":"application","bom-ref":"root","name":"root"}},"components":[{"type":"library","bom-ref":"lib","name":"lib"}],"dependencies":[{"ref":"root","dependsOn":["lib"]},{"ref":"lib"}]}"#;
